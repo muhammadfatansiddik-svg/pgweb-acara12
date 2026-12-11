@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Acara 12 PGWEB</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        #map {
+            width: 100%;
+            height: 100vh;
+        }
+
+        /* Styling Container Tabel Melayang */
+        #table-container {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+            max-height: 280px;
+            width: 450px;
+            overflow-y: auto;
+        }
+
+        #table-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        #table-header h4 {
+            margin: 0;
+            font-size: 14px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        th, td {
+            border: 1px solid #ccc;
+            padding: 6px 8px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #2c3e50;
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+
+        tr:hover {
+            background-color: #e8f4f8;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+
+    <!-- Container Tabel -->
+    <div id="table-container">
+        <div id="table-header">
+            <h4>Data Penduduk Kecamatan</h4>
+            <button id="toggle-table" style="cursor:pointer;">Sembunyikan</button>
+        </div>
+        <table id="data-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Kecamatan</th>
+                    <th>Luas (km²)</th>
+                    <th>Penduduk</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td colspan="4" style="text-align:center;">Memuat data...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+
+    <!-- jQuery -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+
+    <!-- Leaflet GeoServer Request -->
+    <script src="lib/L.Geoserver.js"></script>
+
+    <script>
+        var map = L.map("map").setView([-7.677567, 110.406899], 12);
+
+        var osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        });
+        osm.addTo(map);
+
+        var wmsLayer1 = L.Geoserver.wms("http://localhost:8080/geoserver/wms", {
+            layers: "webPGweb:Batas_Administrasi_Kecamatan_DIY",
+            transparent: true,
+        });
+        wmsLayer1.addTo(map);
+
+        var wmsLayer2 = L.Geoserver.wms("http://localhost:8080/geoserver/wms", {
+            layers: "webPGweb:jalan_diy",
+            transparent: true,
+        });
+        wmsLayer2.addTo(map);
+
+        var wmsLayer3 = L.Geoserver.wms("https://geoportal.slemankab.go.id/geoserver/geonode/gi01080080_puskesmas_sleman_2025_pt_5k/ows", {
+            layers: "geonode:gi01080080_puskesmas_sleman_2025_pt_5k",
+            transparent: true,
+        });
+        wmsLayer3.addTo(map);
+
+        var wmsLayer4 = L.Geoserver.wms("http://localhost:8080/geoserver/wms", {
+            layers: "webPGweb:penduduk",
+            transparent: true,
+        });
+        wmsLayer4.addTo(map);
+
+        var baseMaps = {
+            "OpenStreetMap": osm
+        };
+
+        var overlayMaps = {
+            "Batas Administrasi Kecamatan": wmsLayer1,
+            "Jalan": wmsLayer2,
+            "Puskesmas": wmsLayer3,
+            "Titik Penduduk Kecamatan": wmsLayer4
+        };
+
+        L.control.layers(baseMaps, overlayMaps).addTo(map);
+
+        // ==========================================
+        // MENGAMBIL DATA WFS GEOJSON KE TABEL
+        // ==========================================
+        var wfsUrl = "get-data.php";
+
+        $.getJSON(wfsUrl, function (data) {
+            var tbody = $("#data-table tbody");
+            tbody.empty(); // Hapus tulisan "Memuat data..."
+
+            $.each(data.features, function (index, feature) {
+                var props = feature.properties;
+                var coords = feature.geometry.coordinates; // [longtitude, latitude]
+
+                var row = `<tr data-lat="${coords[1]}" data-lng="${coords[0]}">
+                    <td>${props.id}</td>
+                    <td>${props.kecamatan}</td>
+                    <td>${props.luas}</td>
+                    <td>${props.jumlah_penduduk}</td>
+                </tr>`;
+
+                tbody.append(row);
+            });
+
+            // Interaksi: Klik baris tabel untuk zoom ke lokasi titik
+            $("#data-table tbody tr").on("click", function () {
+                var lat = $(this).data("lat");
+                var lng = $(this).data("lng");
+                if (lat && lng) {
+                    map.setView([lat, lng], 14);
+                }
+            });
+        }).fail(function () {
+            $("#data-table tbody").html('<tr><td colspan="4" style="color:red; text-align:center;">Gagal memuat WFS (Cek CORS atau nama layer)</td></tr>');
+        });
+
+        // Tombol sembunyikan / tampilkan tabel
+        $("#toggle-table").on("click", function () {
+            $("#data-table").toggle();
+            $(this).text($("#data-table").is(":visible") ? "Sembunyikan" : "Tampilkan");
+        });
+    </script>
+</body>
+
+</html>
